@@ -11,6 +11,7 @@ from apps.devices.models import DeviceStatus
 from apps.devices.tests.factories import DeviceFactory
 from apps.optimization.models import RecommendationStatus
 from apps.optimization.tests.factories import OptimizationRecommendationFactory
+from apps.telemetry.tests.factories import TelemetryReadingFactory
 from apps.towers.tests.factories import SectorFactory, TowerSiteFactory
 
 pytestmark = pytest.mark.django_db
@@ -164,3 +165,27 @@ class TestGatherAnalysisContext:
 
         assert len(context["unresolved_rf_events"]) == 1
         assert "worst_health_scores" in context
+
+    def test_device_throughput_includes_devices_with_real_data(self):
+        device = DeviceFactory(name="Busy-Device")
+        TelemetryReadingFactory(device=device, throughput_rx_mbps=12.5, throughput_tx_mbps=45.0, connected_clients=20)
+
+        context = services.gather_analysis_context()
+
+        assert context["device_throughput"] == [
+            {
+                "device_id": device.id,
+                "device_name": "Busy-Device",
+                "upload_mbps": 12.5,
+                "download_mbps": 45.0,
+                "connected_clients": 20,
+            }
+        ]
+
+    def test_device_throughput_excludes_devices_with_no_throughput_data(self):
+        device = DeviceFactory(name="No-Throughput-Device")
+        TelemetryReadingFactory(device=device, throughput_rx_mbps=None, throughput_tx_mbps=None)
+
+        context = services.gather_analysis_context()
+
+        assert context["device_throughput"] == []

@@ -17,6 +17,7 @@ from apps.automation.models import AutomationJob, JobStatus
 from apps.customers.models import Subscriber
 from apps.devices.models import Device
 from apps.optimization.models import OptimizationRecommendation, RecommendationStatus
+from apps.telemetry.models import TelemetryReading
 from apps.towers.models import Sector, TowerSite
 
 _RECENT_HEALTH_SCORE_WINDOW_HOURS = 24
@@ -121,7 +122,11 @@ def gather_analysis_context(limit_devices: int = 15) -> dict:
     """Live signals fed to the AI network analysis (`apps.dashboard.ai_analysis`)
     — reuses `noc_alerts()` verbatim plus the worst-scoring devices in the
     last 24h with their factor breakdown, so the model can explain *why*
-    a device is unhealthy instead of just citing a number.
+    a device is unhealthy instead of just citing a number. Also includes
+    real upload/download throughput per device (where a collector has
+    reported it — e.g. `SSHTelemetryCollector`'s delta-from-cumulative-
+    counters calculation) so the model has an actual congestion signal to
+    reason from, not just connected-client counts.
     """
     since = timezone.now() - timedelta(hours=_RECENT_HEALTH_SCORE_WINDOW_HOURS)
     latest_scores = (
@@ -141,6 +146,25 @@ def gather_analysis_context(limit_devices: int = 15) -> dict:
         for hs in sorted(latest_scores, key=lambda hs: hs.score)
     ][:limit_devices]
 
+    latest_readings = (
+        TelemetryReading.objects.filter(collected_at__gte=since)
+        .select_related("device")
+        .order_by("device_id", "-collected_at")
+        .distinct("device_id")
+    )
+    device_throughput = [
+        {
+            "device_id": r.device_id,
+            "device_name": r.device.name,
+            "upload_mbps": r.throughput_rx_mbps,
+            "download_mbps": r.throughput_tx_mbps,
+            "connected_clients": r.connected_clients,
+        }
+        for r in latest_readings
+        if r.throughput_rx_mbps is not None or r.throughput_tx_mbps is not None
+    ][:limit_devices]
+
     context = noc_alerts()
     context["worst_health_scores"] = worst_health_scores
+    context["device_throughput"] = device_throughput
     return context

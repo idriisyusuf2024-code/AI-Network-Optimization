@@ -4,12 +4,13 @@ import logging
 import re
 
 from django.conf import settings
+from django.utils import timezone
 from netmiko import ConnectHandler
 from netmiko.exceptions import NetmikoBaseException
 from paramiko.ssh_exception import SSHException
 
 from apps.telemetry.collectors.base import CollectedReading, TelemetryCollector
-from apps.telemetry.models import TelemetrySource
+from apps.telemetry.models import TelemetryReading, TelemetrySource
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +77,54 @@ def _memory_percent(values: dict) -> float | None:
     if total <= 0:
         return None
     return round((total - free) / total * 100, 1)
+
+
+def _throughput_mbps(device, values: dict) -> tuple[float | None, float | None]:
+    """Real upload/download throughput needs a rate, but `mca-status` only
+    reports cumulative interface byte counters (`wlanRxBytes`/`wlanTxBytes`,
+    total since boot) — so this derives Mbps from the delta against the
+    device's own previous SSH reading, the same way any bandwidth monitor
+    (e.g. `vnstat`) computes a rate from counters.
+
+    Direction is from the AP's own interface perspective, matching this
+    file's existing `rx_rate_mbps`/`tx_rate_mbps` convention: `wlanRxBytes`
+    is what the AP *received* over the air — i.e. subscriber upload — and
+    `wlanTxBytes` is what it *transmitted* — subscriber download.
+
+    Returns (None, None) on a device's first-ever poll (no baseline yet),
+    or if the counters went backwards (the device rebooted since the last
+    poll, resetting them) — a wrong number is worse than none here.
+    """
+    try:
+        rx_bytes = int(values["wlanRxBytes"])
+        tx_bytes = int(values["wlanTxBytes"])
+    except (KeyError, ValueError):
+        return None, None
+
+    previous = TelemetryReading.objects.filter(device=device, source=TelemetrySource.SSH).order_by(
+        "-collected_at"
+    ).first()
+    if previous is None:
+        return None, None
+
+    elapsed_seconds = (timezone.now() - previous.collected_at).total_seconds()
+    if elapsed_seconds <= 0:
+        return None, None
+
+    try:
+        prev_rx_bytes = int(previous.raw_payload["wlanRxBytes"])
+        prev_tx_bytes = int(previous.raw_payload["wlanTxBytes"])
+    except (KeyError, ValueError, TypeError):
+        return None, None
+
+    delta_rx_bytes = rx_bytes - prev_rx_bytes
+    delta_tx_bytes = tx_bytes - prev_tx_bytes
+    if delta_rx_bytes < 0 or delta_tx_bytes < 0:
+        return None, None
+
+    rx_mbps = round((delta_rx_bytes * 8) / elapsed_seconds / 1_000_000, 2)
+    tx_mbps = round((delta_tx_bytes * 8) / elapsed_seconds / 1_000_000, 2)
+    return rx_mbps, tx_mbps
 
 
 def _signal_chains(values: dict) -> list[int] | None:
@@ -146,6 +195,8 @@ class SSHTelemetryCollector(TelemetryCollector):
         if not values:
             return None
 
+        rx_throughput_mbps, tx_throughput_mbps = _throughput_mbps(device, values)
+
         def _as_int(field_name: str) -> int | None:
             raw = _first_present(values, _KEY_ALIASES[field_name])
             return int(float(raw)) if raw is not None else None
@@ -169,5 +220,7 @@ class SSHTelemetryCollector(TelemetryCollector):
             connected_clients=_as_int("connected_clients"),
             signal_chains=_signal_chains(values),
             uptime_seconds=_as_int("uptime_seconds"),
+            throughput_rx_mbps=rx_throughput_mbps,  # AP-received = subscriber upload
+            throughput_tx_mbps=tx_throughput_mbps,  # AP-transmitted = subscriber download
             raw_payload=values,
         )

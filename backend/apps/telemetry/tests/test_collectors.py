@@ -1,12 +1,16 @@
+from datetime import timedelta
+
 import httpx
 import pytest
 import respx
+from django.utils import timezone
 
 from apps.devices.tests.factories import DeviceFactory
 from apps.telemetry.collectors.aircontrol import AirControlTelemetryCollector
 from apps.telemetry.collectors.snmp import SNMPTelemetryCollector
 from apps.telemetry.collectors.ssh import SSHTelemetryCollector, parse_mca_status
 from apps.telemetry.models import TelemetrySource
+from apps.telemetry.tests.factories import TelemetryReadingFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -182,6 +186,81 @@ def test_ssh_collector_parses_real_rocket_prism_5ac_output(monkeypatch, settings
     assert reading.connected_clients == 18
     assert reading.signal_chains == [-64, -66]
     assert reading.uptime_seconds == 796854
+    # No baseline reading exists yet in this test, so no rate can be derived.
+    assert reading.throughput_rx_mbps is None
+    assert reading.throughput_tx_mbps is None
+
+
+def _mock_ssh_output(monkeypatch, raw_output: str) -> None:
+    class _FakeConnection:
+        def send_command(self, command, **kwargs):
+            return raw_output
+
+        def disconnect(self):
+            pass
+
+    monkeypatch.setattr("apps.telemetry.collectors.ssh.ConnectHandler", lambda **kwargs: _FakeConnection())
+
+
+def test_ssh_collector_computes_throughput_from_previous_reading_delta(monkeypatch, settings):
+    """Real Mbps needs a rate, but `mca-status` only reports cumulative
+    interface byte counters — this derives it from the delta against the
+    device's own previous SSH reading, the same way `vnstat`-style tools
+    turn a counter into a rate.
+    """
+    settings.SSH_DEFAULT_USERNAME = "admin"
+    settings.SSH_DEFAULT_PASSWORD = "real-password"
+    device = DeviceFactory(ip_address="10.98.1.6", mac_address=None)
+
+    TelemetryReadingFactory(
+        device=device,
+        source=TelemetrySource.SSH,
+        collected_at=timezone.now() - timedelta(seconds=600),
+        raw_payload={"wlanRxBytes": "1000000000", "wlanTxBytes": "2000000000"},
+    )
+    _mock_ssh_output(monkeypatch, "wlanRxBytes=1075000000\nwlanTxBytes=2225000000\n")
+
+    reading = SSHTelemetryCollector().collect(device)
+
+    assert reading is not None
+    # (1,075,000,000 - 1,000,000,000) bytes * 8 / 600s / 1e6 = 1.0 Mbps
+    assert reading.throughput_rx_mbps == pytest.approx(1.0, abs=0.01)
+    # (2,225,000,000 - 2,000,000,000) bytes * 8 / 600s / 1e6 = 3.0 Mbps
+    assert reading.throughput_tx_mbps == pytest.approx(3.0, abs=0.01)
+
+
+def test_ssh_collector_throughput_is_none_without_a_previous_reading(monkeypatch, settings):
+    settings.SSH_DEFAULT_USERNAME = "admin"
+    device = DeviceFactory(ip_address="10.98.1.6", mac_address=None)
+    _mock_ssh_output(monkeypatch, "wlanRxBytes=1075000000\nwlanTxBytes=2225000000\n")
+
+    reading = SSHTelemetryCollector().collect(device)
+
+    assert reading is not None
+    assert reading.throughput_rx_mbps is None
+    assert reading.throughput_tx_mbps is None
+
+
+def test_ssh_collector_throughput_is_none_after_counter_reset(monkeypatch, settings):
+    """A device reboot resets its interface byte counters — a negative
+    delta must never be reported as negative (or wildly wrong) throughput.
+    """
+    settings.SSH_DEFAULT_USERNAME = "admin"
+    device = DeviceFactory(ip_address="10.98.1.6", mac_address=None)
+
+    TelemetryReadingFactory(
+        device=device,
+        source=TelemetrySource.SSH,
+        collected_at=timezone.now() - timedelta(seconds=600),
+        raw_payload={"wlanRxBytes": "1000000000", "wlanTxBytes": "2000000000"},
+    )
+    _mock_ssh_output(monkeypatch, "wlanRxBytes=500000\nwlanTxBytes=900000\n")
+
+    reading = SSHTelemetryCollector().collect(device)
+
+    assert reading is not None
+    assert reading.throughput_rx_mbps is None
+    assert reading.throughput_tx_mbps is None
 
 
 def test_ssh_collector_returns_none_on_connection_failure(monkeypatch, settings):

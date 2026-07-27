@@ -90,6 +90,11 @@ def test_ssh_collector_returns_none_without_username(settings):
 
 
 def test_ssh_collector_parses_output_from_netmiko(monkeypatch, settings):
+    """Dotted `wlan.*` key style — never confirmed against real hardware,
+    kept only as a documented fallback in `_KEY_ALIASES` for possibly-older
+    AirOS firmware. See `test_ssh_collector_parses_real_rocket_prism_5ac_output`
+    for the confirmed-real-hardware case.
+    """
     settings.SSH_DEFAULT_USERNAME = "ubnt"
     settings.SSH_DEFAULT_PASSWORD = "ubnt"
     device = DeviceFactory(ip_address="10.0.0.5", mac_address=None)
@@ -114,6 +119,69 @@ def test_ssh_collector_parses_output_from_netmiko(monkeypatch, settings):
     assert reading.rssi_dbm == -58
     assert reading.ccq_percent == 97.0
     assert fake_connection.disconnected is True
+
+
+def test_ssh_collector_parses_real_rocket_prism_5ac_output(monkeypatch, settings):
+    """Regression fixture captured verbatim from a real Rocket Prism 5AC
+    Gen2 (firmware XC.qca955x.v8.7.17.48152.250620.2132) via live SSH
+    during AWNOS live-network onboarding — confirms the flat camelCase
+    key names `_KEY_ALIASES` maps as its primary (non-fallback) aliases.
+    Notably this firmware reports no `ccq`-style key at all.
+    """
+    settings.SSH_DEFAULT_USERNAME = "admin"
+    settings.SSH_DEFAULT_PASSWORD = "real-password"
+    device = DeviceFactory(ip_address="10.98.1.6", mac_address=None)
+
+    raw_output = "\n".join(
+        f"{key}={value}"
+        for key, value in {
+            "evm": "24",
+            "cinr": "23",
+            "freq": "5335",
+            "noise": "-75",
+            "chanbw": "20",
+            "signal": "-60",
+            "uptime": "796854",
+            "cpuUsage": "100.0",
+            "memFree": "78384",
+            "memTotal": "126932",
+            "wlanRxRate": "91.9",
+            "wlanTxRate": "158.9",
+            "chain0Signal": "-64",
+            "chain1Signal": "-66",
+            "wlanConnections": "18",
+        }.items()
+    )
+
+    class _FakeConnection:
+        disconnected = False
+
+        def send_command(self, command, **kwargs):
+            assert command == "mca-status"
+            return raw_output
+
+        def disconnect(self):
+            self.disconnected = True
+
+    fake_connection = _FakeConnection()
+    monkeypatch.setattr("apps.telemetry.collectors.ssh.ConnectHandler", lambda **kwargs: fake_connection)
+
+    reading = SSHTelemetryCollector().collect(device)
+
+    assert reading is not None
+    assert reading.frequency_mhz == 5335
+    assert reading.channel_width_mhz == 20
+    assert reading.noise_floor_dbm == -75
+    assert reading.rssi_dbm == -60
+    assert reading.snr_db == 23.0
+    assert reading.ccq_percent is None
+    assert reading.tx_rate_mbps == 158.9
+    assert reading.rx_rate_mbps == 91.9
+    assert reading.cpu_percent == 100.0
+    assert reading.memory_percent == pytest.approx(38.2, abs=0.1)
+    assert reading.connected_clients == 18
+    assert reading.signal_chains == [-64, -66]
+    assert reading.uptime_seconds == 796854
 
 
 def test_ssh_collector_returns_none_on_connection_failure(monkeypatch, settings):

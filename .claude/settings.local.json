@@ -102,7 +102,12 @@
       "PowerShell(gh auth status 2>&1)",
       "PowerShell(gh --version 2>&1)",
       "Bash(cd \"/c/Users/lenovo/Music/AI Network Optimization\" && ls -la credentials.xlsx \"~\\\\$credentials.xlsx\" 2>&1)",
-      "Bash(mkdir -p /tmp/xlsx_check)"
+      "Bash(mkdir -p /tmp/xlsx_check)",
+      "PowerShell(docker compose cp awnos_backup.dump db:/tmp/awnos_backup.dump)",
+      "PowerShell(docker compose exec db pg_restore -U awnos -d awnos --clean --if-exists /tmp/awnos_backup.dump)",
+      "Bash(MSYS_NO_PATHCONV=1 docker compose exec -T db pg_dump -U awnos -Fc -f /tmp/awnos_backup.dump awnos)",
+      "Bash(MSYS_NO_PATHCONV=1 docker compose exec -T db ls -la /tmp/awnos_backup.dump)",
+      "Bash(MSYS_NO_PATHCONV=1 docker compose cp db:/tmp/awnos_backup.dump ./awnos_backup.dump)"
     ]
   }
 }

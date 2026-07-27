@@ -1,0 +1,60 @@
+# Non-secret configuration. Injected into every AWNOS pod via envFrom.
+# Values below are placeholders — edit ALLOWED_HOSTS/CORS/URLs for your
+# real domain before applying.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: awnos-config
+data:
+  DJANGO_SETTINGS_MODULE: "config.settings.production"
+  DJANGO_DEBUG: "False"
+  DJANGO_ALLOWED_HOSTS: "yourdomain.example.com"
+
+  # Assumes a managed Postgres — no db StatefulSet in this directory.
+  POSTGRES_DB: "awnos"
+  POSTGRES_USER: "awnos"
+  POSTGRES_HOST: "your-managed-postgres-host.example.com"
+  POSTGRES_PORT: "5432"
+  # "require" assumes a real managed Postgres with SSL enabled (the norm
+  # for this path). If pointing at a self-hosted Postgres without SSL
+  # configured, relax to "prefer" — see backend/.env.production.example.
+  DB_SSLMODE: "require"
+
+  # Assumes a managed Redis — used as Celery broker/result backend and
+  # the Channels layer.
+  REDIS_URL: "redis://your-managed-redis-host.example.com:6379/0"
+
+  JWT_ACCESS_TOKEN_LIFETIME_MINUTES: "15"
+  JWT_REFRESH_TOKEN_LIFETIME_DAYS: "7"
+
+  CORS_ALLOWED_ORIGINS: "https://yourfrontend.example.com"
+  FRONTEND_URL: "https://yourfrontend.example.com"
+
+  EMAIL_HOST: "smtp.yourprovider.example.com"
+  EMAIL_PORT: "587"
+  EMAIL_USE_TLS: "True"
+  DEFAULT_FROM_EMAIL: "noreply@yourdomain.example.com"
+
+  MFA_ISSUER_NAME: "AWNOS"
+
+  AIRCONTROL_BASE_URL: ""
+  AIRCONTROL_AUTH_MODE: "api_key"
+  AIRCONTROL_VERIFY_SSL: "True"
+  AIRCONTROL_TIMEOUT_SECONDS: "15"
+  AIRCONTROL_TELEMETRY_POLL_INTERVAL_SECONDS: "300"
+
+  SNMP_PORT: "161"
+  SNMP_TIMEOUT_SECONDS: "5"
+  SSH_PORT: "22"
+  SSH_TIMEOUT_SECONDS: "10"
+
+  # Automatic (no human approval) execution stays False until real
+  # devices validate the push mechanism — see docs/admin-guide.md.
+  AUTOMATION_ALLOW_AUTOMATIC_EXECUTION: "False"
+  AUTOMATION_AUTOMATIC_MIN_CONFIDENCE: "0.85"
+  AUTOMATION_AUTOMATIC_MAX_RISK_LEVEL: "low"
+
+  GUNICORN_WORKERS: "4"
+  GUNICORN_TIMEOUT: "30"
+
+  SENTRY_TRACES_SAMPLE_RATE: "0.0"

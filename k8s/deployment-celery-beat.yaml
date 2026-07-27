@@ -1,0 +1,37 @@
+# replicas is HARD-PINNED to 1 — running Celery Beat more than once
+# double-schedules every periodic task across the whole platform
+# (telemetry collection, analytics recomputation, recommendation
+# generation, scheduled automation jobs). Do not scale this Deployment.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: awnos-celery-beat
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate  # avoid two beat instances overlapping during a rolling update
+  selector:
+    matchLabels:
+      app: awnos-celery-beat
+  template:
+    metadata:
+      labels:
+        app: awnos-celery-beat
+    spec:
+      containers:
+        - name: celery-beat
+          image: your-registry.example.com/awnos-backend:latest
+          command:
+            ["celery", "-A", "config", "beat", "-l", "info", "--scheduler", "django_celery_beat.schedulers:DatabaseScheduler"]
+          envFrom:
+            - configMapRef:
+                name: awnos-config
+            - secretRef:
+                name: awnos-secrets
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "250m"
+              memory: "256Mi"

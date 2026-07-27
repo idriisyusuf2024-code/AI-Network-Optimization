@@ -1,0 +1,31 @@
+Django>=5.1,<5.2
+djangorestframework>=3.15,<3.16
+djangorestframework-simplejwt>=5.3,<5.4
+django-cors-headers>=4.4,<4.5
+django-filter>=24.3,<24.4
+drf-spectacular>=0.27,<0.28
+psycopg[binary]>=3.2,<3.3
+django-environ>=0.11,<0.12
+celery>=5.4,<5.5
+redis>=5.0,<5.1
+channels>=4.1,<4.2
+channels-redis>=4.2,<4.3
+daphne>=4.1,<4.2
+django-otp>=1.5,<1.6
+djangorestframework-gis>=1.1,<1.2
+Pillow>=10.4,<10.5
+# netmiko<4.7 depends on the stdlib telnetlib module, which was removed in
+# Python 3.13 (PEP 594) and breaks the import entirely — 4.7+ dropped it.
+pysnmp>=6.1,<7
+netmiko>=4.7,<4.8
+qrcode>=8.0,<8.1
+django-celery-beat>=2.7,<2.8
+# google-genai requires httpx>=0.28; bumped from <0.28 alongside it —
+# verified the AirControl httpx-based client + its respx-mocked tests
+# still pass against 0.28 (respx itself needed bumping too, see below).
+httpx>=0.28,<0.29
+pandas>=2.2,<2.3
+numpy>=2.1,<2.2
+scikit-learn>=1.5,<1.6
+xgboost>=2.1,<2.2
+google-genai>=1.0,<2

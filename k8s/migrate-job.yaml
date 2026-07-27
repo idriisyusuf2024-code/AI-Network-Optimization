@@ -1,0 +1,24 @@
+# Run once per deploy (`kubectl delete job awnos-migrate --ignore-not-found
+# && kubectl apply -f migrate-job.yaml && kubectl wait --for=condition=complete
+# job/awnos-migrate`) — deliberately not something pods run on startup,
+# matching this project's existing convention (migrations are a manual
+# step, never auto-run at every process start, to avoid racing across
+# replicas). Apply this before rolling out a new awnos-backend image.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: awnos-migrate
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: your-registry.example.com/awnos-backend:latest
+          command: ["python", "manage.py", "migrate", "--noinput"]
+          envFrom:
+            - configMapRef:
+                name: awnos-config
+            - secretRef:
+                name: awnos-secrets

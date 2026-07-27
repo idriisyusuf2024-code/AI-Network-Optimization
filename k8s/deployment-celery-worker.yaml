@@ -1,0 +1,41 @@
+# Same image as awnos-backend (backend/Dockerfile's `production` target)
+# — entrypoint.sh execs whatever command is passed instead of gunicorn
+# when one is given. Safe to scale via replicas or an HPA.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: awnos-celery-worker
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: awnos-celery-worker
+  template:
+    metadata:
+      labels:
+        app: awnos-celery-worker
+    spec:
+      containers:
+        - name: celery-worker
+          image: your-registry.example.com/awnos-backend:latest
+          command: ["celery", "-A", "config", "worker", "-l", "info"]
+          envFrom:
+            - configMapRef:
+                name: awnos-config
+            - secretRef:
+                name: awnos-secrets
+          # Celery workers don't serve HTTP, so liveness is an exec probe
+          # rather than an HTTP check — the standard approach.
+          livenessProbe:
+            exec:
+              command: ["celery", "-A", "config", "inspect", "ping"]
+            initialDelaySeconds: 20
+            periodSeconds: 30
+            timeoutSeconds: 10
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "256Mi"
+            limits:
+              cpu: "1"
+              memory: "512Mi"

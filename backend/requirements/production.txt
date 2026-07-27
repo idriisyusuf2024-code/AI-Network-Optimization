@@ -1,0 +1,11 @@
+-r base.txt
+gunicorn>=23.0,<23.1
+# ASGI worker class for Gunicorn — config.asgi:application (not wsgi) is
+# what actually wires up Channels/WebSockets (telemetry + notifications).
+uvicorn[standard]>=0.34,<0.35
+whitenoise>=6.8,<6.9
+sentry-sdk>=2.19,<2.20
+# Pinned below 3.0 — that release renamed the formatter's import path
+# (pythonjsonlogger.jsonlogger -> pythonjsonlogger.json); staying on the
+# older, stable path rather than guessing at the new one.
+python-json-logger>=2.0,<2.1

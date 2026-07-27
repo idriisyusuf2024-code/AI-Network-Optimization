@@ -1,0 +1,31 @@
+# Assumes an ingress-nginx controller and cert-manager are already
+# installed in the cluster — adjust `ingressClassName`/annotations to
+# match your actual cluster. This replaces the docker-compose path's
+# nginx container: run one or the other, not both.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: awnos-backend
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    # WebSocket connections (telemetry + notifications) are long-lived —
+    # the default proxy timeouts are too short for them.
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - yourdomain.example.com
+      secretName: awnos-tls
+  rules:
+    - host: yourdomain.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: awnos-backend
+                port:
+                  number: 8000

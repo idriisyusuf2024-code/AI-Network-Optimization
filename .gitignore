@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.venv_check/
+*.egg-info/
+
+# Django
+backend/staticfiles/
+backend/media/
+db.sqlite3
+
+# Env / secrets
+.env
+backend/.env
+credentials.xlsx
+~$*.xlsx
+
+# Node / frontend (added when the frontend is scaffolded)
+node_modules/
+dist/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

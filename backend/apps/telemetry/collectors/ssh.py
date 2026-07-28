@@ -159,13 +159,28 @@ class SSHTelemetryCollector(TelemetryCollector):
         port: int | None = None,
         timeout: int | None = None,
     ):
-        self.username = username or settings.SSH_DEFAULT_USERNAME
-        self.password = password or settings.SSH_DEFAULT_PASSWORD
+        self._default_username = username or settings.SSH_DEFAULT_USERNAME
+        self._default_password = password or settings.SSH_DEFAULT_PASSWORD
         self.port = port or settings.SSH_PORT
         self.timeout = timeout or settings.SSH_TIMEOUT_SECONDS
 
+    def _credentials_for(self, device) -> tuple[str, str]:
+        """A sector with its own `ssh_username`/`ssh_password`
+        (`Sector` model, encrypted at rest) overrides the fleet-wide
+        default for every device on it — some sites use a different SSH
+        password than the rest of the fleet. Each field falls back to
+        the global default independently, so a sector can override just
+        the password (same username everywhere) without also having to
+        repeat the username.
+        """
+        sector = getattr(device, "sector", None)
+        username = (sector.ssh_username if sector else "") or self._default_username
+        password = (sector.ssh_password if sector else "") or self._default_password
+        return username, password
+
     def collect(self, device) -> CollectedReading | None:
-        if not device.ip_address or not self.username:
+        username, password = self._credentials_for(device)
+        if not device.ip_address or not username:
             return None
 
         connection = None
@@ -173,8 +188,8 @@ class SSHTelemetryCollector(TelemetryCollector):
             connection = ConnectHandler(
                 device_type="linux",
                 host=device.ip_address,
-                username=self.username,
-                password=self.password,
+                username=username,
+                password=password,
                 port=self.port,
                 conn_timeout=self.timeout,
                 timeout=self.timeout,

@@ -233,9 +233,11 @@ AIRCONTROL_TELEMETRY_POLL_INTERVAL_SECONDS = env.int(
 
 # ---------------------------------------------------------------------------
 # Telemetry collection (telemetry app) — SNMP/SSH are fallback collectors
-# for devices AirControl doesn't cover. Credentials are deliberately global
-# (env-only, not per-device DB columns) to avoid storing plaintext secrets
-# without proper encryption infrastructure. See apps/telemetry/collectors.
+# for devices AirControl doesn't cover. SSH credentials default to global
+# (env-only) values here, but individual sectors with a different admin
+# password can override them via `Sector.ssh_username`/`ssh_password`
+# (apps/towers/models.py) — encrypted at rest via apps.towers.fields, not
+# plaintext DB columns. See apps/telemetry/collectors/ssh.py.
 # ---------------------------------------------------------------------------
 SNMP_DEFAULT_COMMUNITY = env("SNMP_DEFAULT_COMMUNITY", default="public")
 SNMP_PORT = env.int("SNMP_PORT", default=161)
@@ -245,6 +247,13 @@ SSH_DEFAULT_USERNAME = env("SSH_DEFAULT_USERNAME", default="")
 SSH_DEFAULT_PASSWORD = env("SSH_DEFAULT_PASSWORD", default="")
 SSH_PORT = env.int("SSH_PORT", default=22)
 SSH_TIMEOUT_SECONDS = env.int("SSH_TIMEOUT_SECONDS", default=10)
+
+# Encrypts `Sector.ssh_username`/`ssh_password` at rest (apps/towers/fields.py).
+# Generate one with:
+#   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+# Only required if any sector actually sets a credential override — leaving
+# it blank is fine for fleets using only the global SSH_DEFAULT_* above.
+FIELD_ENCRYPTION_KEY = env("FIELD_ENCRYPTION_KEY", default="")
 
 SNMP_SSH_TELEMETRY_POLL_INTERVAL_SECONDS = env.int(
     "SNMP_SSH_TELEMETRY_POLL_INTERVAL_SECONDS", default=300

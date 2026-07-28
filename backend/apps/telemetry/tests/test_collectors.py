@@ -11,6 +11,7 @@ from apps.telemetry.collectors.snmp import SNMPTelemetryCollector
 from apps.telemetry.collectors.ssh import SSHTelemetryCollector, parse_mca_status
 from apps.telemetry.models import TelemetrySource
 from apps.telemetry.tests.factories import TelemetryReadingFactory
+from apps.towers.tests.factories import SectorFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -91,6 +92,125 @@ def test_ssh_collector_returns_none_without_username(settings):
     device = DeviceFactory(ip_address="10.0.0.5", mac_address=None)
 
     assert SSHTelemetryCollector().collect(device) is None
+
+
+_FERNET_TEST_KEY = "5YyWfp3oa5oMSqczZl5_P9pdnaRV_gVJ1rrHNifbens="
+
+
+def test_ssh_collector_uses_sector_credential_override(monkeypatch, settings):
+    """A sector with its own ssh_username/ssh_password (different admin
+    creds than the rest of the fleet) is used instead of the global
+    SSH_DEFAULT_USERNAME/PASSWORD for every device on it.
+    """
+    settings.FIELD_ENCRYPTION_KEY = _FERNET_TEST_KEY
+    settings.SSH_DEFAULT_USERNAME = "fleet-wide-user"
+    settings.SSH_DEFAULT_PASSWORD = "fleet-wide-pass"
+    sector = SectorFactory(ssh_username="sector-user", ssh_password="sector-pass")
+    device = DeviceFactory(sector=sector, ip_address="10.0.0.5", mac_address=None)
+
+    seen_credentials = {}
+
+    class _FakeConnection:
+        def send_command(self, command, **kwargs):
+            return "signal=-60\n"
+
+        def disconnect(self):
+            pass
+
+    def _fake_connect(**kwargs):
+        seen_credentials["username"] = kwargs["username"]
+        seen_credentials["password"] = kwargs["password"]
+        return _FakeConnection()
+
+    monkeypatch.setattr("apps.telemetry.collectors.ssh.ConnectHandler", _fake_connect)
+
+    reading = SSHTelemetryCollector().collect(device)
+
+    assert reading is not None
+    assert seen_credentials == {"username": "sector-user", "password": "sector-pass"}
+
+
+def test_ssh_collector_sector_can_override_just_the_password(monkeypatch, settings):
+    """Each field falls back independently — a sector can override only
+    the password (same username fleet-wide) without repeating it.
+    """
+    settings.FIELD_ENCRYPTION_KEY = _FERNET_TEST_KEY
+    settings.SSH_DEFAULT_USERNAME = "fleet-wide-user"
+    settings.SSH_DEFAULT_PASSWORD = "fleet-wide-pass"
+    sector = SectorFactory(ssh_username="", ssh_password="sector-only-pass")
+    device = DeviceFactory(sector=sector, ip_address="10.0.0.5", mac_address=None)
+
+    seen_credentials = {}
+
+    class _FakeConnection:
+        def send_command(self, command, **kwargs):
+            return "signal=-60\n"
+
+        def disconnect(self):
+            pass
+
+    def _fake_connect(**kwargs):
+        seen_credentials["username"] = kwargs["username"]
+        seen_credentials["password"] = kwargs["password"]
+        return _FakeConnection()
+
+    monkeypatch.setattr("apps.telemetry.collectors.ssh.ConnectHandler", _fake_connect)
+
+    SSHTelemetryCollector().collect(device)
+
+    assert seen_credentials == {"username": "fleet-wide-user", "password": "sector-only-pass"}
+
+
+def test_ssh_collector_falls_back_to_global_when_sector_has_no_override(monkeypatch, settings):
+    settings.SSH_DEFAULT_USERNAME = "fleet-wide-user"
+    settings.SSH_DEFAULT_PASSWORD = "fleet-wide-pass"
+    device = DeviceFactory(ip_address="10.0.0.5", mac_address=None)  # default SectorFactory has no override
+
+    seen_credentials = {}
+
+    class _FakeConnection:
+        def send_command(self, command, **kwargs):
+            return "signal=-60\n"
+
+        def disconnect(self):
+            pass
+
+    def _fake_connect(**kwargs):
+        seen_credentials["username"] = kwargs["username"]
+        seen_credentials["password"] = kwargs["password"]
+        return _FakeConnection()
+
+    monkeypatch.setattr("apps.telemetry.collectors.ssh.ConnectHandler", _fake_connect)
+
+    SSHTelemetryCollector().collect(device)
+
+    assert seen_credentials == {"username": "fleet-wide-user", "password": "fleet-wide-pass"}
+
+
+def test_ssh_collector_falls_back_to_global_when_device_has_no_sector(monkeypatch, settings):
+    settings.SSH_DEFAULT_USERNAME = "fleet-wide-user"
+    settings.SSH_DEFAULT_PASSWORD = "fleet-wide-pass"
+    device = DeviceFactory(sector=None, ip_address="10.0.0.5", mac_address=None)
+
+    seen_credentials = {}
+
+    class _FakeConnection:
+        def send_command(self, command, **kwargs):
+            return "signal=-60\n"
+
+        def disconnect(self):
+            pass
+
+    def _fake_connect(**kwargs):
+        seen_credentials["username"] = kwargs["username"]
+        seen_credentials["password"] = kwargs["password"]
+        return _FakeConnection()
+
+    monkeypatch.setattr("apps.telemetry.collectors.ssh.ConnectHandler", _fake_connect)
+
+    SSHTelemetryCollector().collect(device)
+
+    assert seen_credentials == {"username": "fleet-wide-user", "password": "fleet-wide-pass"}
 
 
 def test_ssh_collector_parses_output_from_netmiko(monkeypatch, settings):

@@ -129,7 +129,9 @@ def collect_and_record_via_snmp_ssh(*, dry_run: bool = False) -> dict:
     from apps.telemetry.collectors.snmp import SNMPTelemetryCollector
     from apps.telemetry.collectors.ssh import SSHTelemetryCollector
 
-    devices = list(Device.objects.filter(external_aircontrol_id="").exclude(ip_address=None))
+    devices = list(
+        Device.objects.filter(external_aircontrol_id="").exclude(ip_address=None).select_related("sector")
+    )
     if not devices:
         return {"recorded": 0, "skipped": 0, "total": 0}
 

@@ -2,6 +2,8 @@ from django.contrib.gis.db import models as gis_models
 from django.core.validators import MaxValueValidator
 from django.db import models
 
+from apps.towers.fields import EncryptedCharField
+
 
 class SiteStatus(models.TextChoices):
     ACTIVE = "active", "Active"
@@ -69,6 +71,16 @@ class Sector(models.Model):
     )
     status = models.CharField(max_length=20, choices=SiteStatus.choices, default=SiteStatus.ACTIVE)
     external_aircontrol_id = models.CharField(max_length=100, blank=True, db_index=True)
+    ssh_username = EncryptedCharField(
+        blank=True,
+        help_text="Overrides SSH_DEFAULT_USERNAME for this sector's devices only — leave blank to use the "
+        "fleet-wide default. Encrypted at rest.",
+    )
+    ssh_password = EncryptedCharField(
+        blank=True,
+        help_text="Overrides SSH_DEFAULT_PASSWORD for this sector's devices only — leave blank to use the "
+        "fleet-wide default. Encrypted at rest.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
